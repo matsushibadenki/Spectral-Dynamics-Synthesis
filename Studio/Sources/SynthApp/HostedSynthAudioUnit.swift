@@ -157,6 +157,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             guard let self,let scratch=self.scratch else { return kAudioUnitErr_Uninitialized }
             guard bus==0 else { return kAudioUnitErr_InvalidElement }
             guard frames<=self.maximumFramesToRender else { return kAudioUnitErr_TooManyFramesToProcess }
+            let renderStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             let buffers=UnsafeMutableAudioBufferListPointer(output)
             guard buffers.count==2 else { return kAudioUnitErr_FormatNotSupported }
             for c in 0..<2 {
@@ -186,6 +187,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             }
             self.renderParameterOverride=nil
             if self.dirty != 0,self.parameterStorage.trySet({ self.copyPending(into:&$0) }) { self.dirty=0 }
+            self.recordRenderTime(since: renderStart, frames: frames)
             return noErr
         }
     }

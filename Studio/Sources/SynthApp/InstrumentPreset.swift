@@ -1,16 +1,18 @@
 // Synthesized instrument references for judging attack, decay and sustained level.
 // Separate from user memory slots; no factory program data is installed or replaced.
 enum InstrumentPreset: String, CaseIterable, Identifiable {
+    case prophetRev2
     case piano, violin, viola, cello, doubleBass, pizzicato, harp
     case piccolo, flute, oboe, clarinet, bassoon
     case trumpet, frenchHorn, trombone, tuba
     case timpani, snare, triangle, glockenspiel
 
     enum Family: CaseIterable {
-        case strings, woodwinds, brass, percussion, keys
+        case synthesizers, strings, woodwinds, brass, percussion, keys
 
         var names: [String] {
             switch self {
+            case .synthesizers: ["Synthesizers", "シンセサイザー", "合成器"]
             case .strings: ["Strings", "弦楽器", "弦乐"]
             case .woodwinds: ["Woodwinds", "木管楽器", "木管"]
             case .brass: ["Brass", "金管楽器", "铜管"]
@@ -22,6 +24,7 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
 
     var family: Family {
         switch self {
+        case .prophetRev2: .synthesizers
         case .violin, .viola, .cello, .doubleBass, .pizzicato, .harp: .strings
         case .piccolo, .flute, .oboe, .clarinet, .bassoon: .woodwinds
         case .trumpet, .frenchHorn, .trombone, .tuba: .brass
@@ -32,6 +35,7 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var names: [String] {
         switch self {
+        case .prophetRev2: return ["Prophet-5 Rev.2", "Prophet-5 Rev.2", "Prophet-5 Rev.2"]
         case .piano: return ["Piano", "ピアノ", "钢琴"]
         case .violin: return ["Violin", "バイオリン", "小提琴"]
         case .viola: return ["Viola", "ヴィオラ", "中提琴"]
@@ -60,6 +64,14 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
         p.oscBFineCents=0; p.noiseLevel=0; p.unisonMode=false
         p.lfoToOscA=false; p.lfoToOscB=false
         switch self {
+        case .prophetRev2:
+            // The reference Synth patch uses both saws and a partly closed filter.
+            p.oscALevel = 0.7
+            p.oscBLevel = 0.7
+            p.cutoffNorm = 0.42
+            p.resonance = 0.28
+            p.filterEnvAmount = 0.35
+            p.lfoToOscA = true
         case .piano:
             // Triangle body and a narrow upper-octave pulse give a rounded body
             // with a bright hammer-like transient. Both envelopes decay to zero.
@@ -177,7 +189,7 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
                 p.oscAFrequency = 36; p.oscBFrequency = 36; p.oscBLevel = 0.32
                 p.cutoffNorm = 0.76; p.envBDecay = 1.7; p.envBRelease = 0.37
             }
-        case .piano, .violin:
+        case .prophetRev2, .piano, .violin:
             break
         }
     }

@@ -217,7 +217,6 @@ extension Rev3Program {
 
 // Separate from the original 46-setting program schema.
 struct ExpressionParameters: Codable, Equatable {
-    var voiceLimit: Int { enabled ? 8 : 5 }
     var enabled = false
     var sub: Float = 0.25
     var motion: Float = 0.2

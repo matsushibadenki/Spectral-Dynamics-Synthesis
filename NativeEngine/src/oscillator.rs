@@ -54,6 +54,8 @@ impl SDSOscillatorControls {
     }
 }
 
+const OSCILLATOR_SLOTS: usize = 16;
+
 struct Slot {
     voice: Voice,
     trigger: u64,
@@ -76,7 +78,7 @@ pub struct SDSOscillatorBank {
     controls: SDSOscillatorControls,
     rate: f32,
     interval: usize,
-    slots: [Slot; 8],
+    slots: [Slot; OSCILLATOR_SLOTS],
 }
 
 #[no_mangle]
@@ -144,7 +146,9 @@ pub unsafe extern "C" fn sds_osc_sample(
     synced: bool,
 ) -> f32 {
     let bank = &mut *bank;
-    let slot = &mut bank.slots[slot as usize];
+    let Some(slot) = bank.slots.get_mut(slot as usize) else {
+        return 0.0;
+    };
     if slot.trigger != trigger {
         slot.trigger = trigger;
         slot.voice.restart_articulation();

@@ -16,6 +16,8 @@ void sds_set_parameter(SpectralDSP * _Nonnull synth, uint32_t address, float amo
 void sds_render(SpectralDSP * _Nonnull synth, float * _Nonnull left,
                      float * _Nonnull right, uint32_t frames);
 
+#define SDS_OSCILLATOR_SLOTS 16
+
 typedef struct SDSOscillatorBank SDSOscillatorBank;
 
 typedef struct {

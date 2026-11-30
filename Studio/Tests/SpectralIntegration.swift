@@ -101,8 +101,35 @@ private func checkEffectUpdates() throws {
     precondition(output.allSatisfy { $0 == 0 })
 }
 
+private func checkRev2AndPolyphony() {
+    func bassRMS(rev2: Bool) -> Float {
+        let rate: Float = 48_000
+        var filter = VoiceLowPassFilter(rev2: rev2)
+        var power: Float = 0
+        for frame in 0..<9_600 {
+            let input = sinf(2 * .pi * 20 * Float(frame) / rate) * 0.001
+            let output = filter.process(input, cutoff: 1_000, resonance: 0.7, sampleRate: rate)
+            if frame >= 4_800 { power += output * output }
+        }
+        return sqrtf(power / 4_800)
+    }
+    precondition((1.45...1.55).contains(bassRMS(rev2: true) / bassRMS(rev2: false)))
+
+    var budget = PolyphonyBudget()
+    precondition(budget.limit == 5)
+    for _ in 0..<200 { budget.observe(elapsed: 0.002, duration: 0.01, demanding: false) }
+    precondition(budget.limit == 5)
+    for _ in 0..<200 { budget.observe(elapsed: 0.002, duration: 0.01, demanding: true) }
+    precondition(budget.limit == 16)
+    budget.observe(elapsed: 0.018, duration: 0.01, demanding: true)
+    precondition(budget.limit == 16)
+    for _ in 0..<100 { budget.observe(elapsed: 0.010, duration: 0.01, demanding: true) }
+    precondition(budget.limit == 5)
+}
+
 @main struct SpectralIntegration {
     static func main() throws {
+        checkRev2AndPolyphony()
         try checkHostControls()
         try checkEffectUpdates()
         print("AU: all 59 automation addresses, FX updates, and routing after reallocation passed")
@@ -117,7 +144,7 @@ private func checkEffectUpdates() throws {
             precondition(rms(output) > 0.0001, "\(preset.rawValue) produced no measurable signal")
         }
         precondition(programs.count == InstrumentPreset.allCases.count)
-        print("Orchestra: all \(programs.count) instrument programs produced distinct settings and audible-level output")
+        print("Presets: all \(programs.count) instrument programs produced distinct settings and audible-level output")
 
         var patch = SynthParameters()
         patch.oscBLevel = 0
@@ -166,9 +193,11 @@ private func checkEffectUpdates() throws {
         patch.polyModOscB = 0.24
         patch.polyModToFreqA = true
         let polyphonic = try Probe(patch)
-        for note in [48, 52, 55, 59, 60, 64, 67, 71] {
+        polyphonic.unit.isRenderingOffline = true
+        for note in 48..<64 {
             polyphonic.unit.hostNoteOn(note, velocity: 0.9, parameters: patch)
         }
+        precondition(polyphonic.unit.voiceLimit == 16)
         let start = ProcessInfo.processInfo.systemUptime
         var peak: Float = 0
         for _ in 0..<96 {
@@ -177,6 +206,6 @@ private func checkEffectUpdates() throws {
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         precondition(peak > 0.001 && peak <= 1)
         print("SDS AU: scheduled MIDI, oscillator blend, shared filter and VCA, automation and state passed")
-        print("SDS AU: 8 voices with sync and Poly-Mod rendered 512 ms of audio in \(Int(elapsed * 1000)) ms")
+        print("SDS AU: 16 offline voices with sync and Poly-Mod rendered 512 ms of audio in \(Int(elapsed * 1000)) ms")
     }
 }
