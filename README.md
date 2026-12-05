@@ -1,6 +1,6 @@
 # SDS Studio
 
-<img src="docs/images/SBS-image.png">
+![SDS Studio on macOS](docs/images/sds-studio-macos.png)
 
 SDSのスペクトル合成をOSC Aに組み込んだ、macOS・iPhone・iPad向けのシンセサイザーです。Synthのボイス構造、演奏パネル、音色メモリー、エフェクトパッチ、MIDI、AUv3をベースにしています。UIの主要な操作は英語、日本語、简体中文で表示します。
 
