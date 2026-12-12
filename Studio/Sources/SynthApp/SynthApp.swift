@@ -21,6 +21,7 @@ struct SynthApp: App {
 struct ContentView: View {
     @ObservedObject var engine: SynthEngine
     @State private var parameters = SynthParameters()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTab: WorkspaceTab = .synth
     @State private var selectedEffect: RackTab = .dimension
     @State private var programmerExpanded: Bool?
@@ -58,8 +59,8 @@ struct ContentView: View {
             GeometryReader { viewport in
                 let width = max(1, viewport.size.width - 32)
                 let compact = width < 700 || viewport.size.height < 520
-                let expanded = programmerExpanded ?? false
                 let short = viewport.size.height < 440
+                let expanded = programmerExpanded ?? !short
                 VStack(spacing: 9) {
                     ViewThatFits(in: .horizontal) {
                         HStack { studioTitle; Spacer(minLength: 5); utilityControls }
@@ -75,21 +76,26 @@ struct ContentView: View {
                     .padding(.horizontal, 8)
                     .modifier(StudioPlate())
 
+                    if expanded {
+                        ProgrammerPanel(file: $selectedFile, bank: $bank, program: $program,
+                                        status: memoryStatus, recall: loadProgram, record: saveProgram,
+                                        compact: true)
+                            .modifier(StudioPlate())
+                            .transition(StudioMotion.panelTransition)
+                    }
+
                     ScrollViewReader { scroll in
                         ScrollView {
                             VStack(spacing: 0) {
                                 Color.clear.frame(height: 0).id("workspace-start")
                                 if short { scopeDeck(height: 90).padding(3) }
-                                if expanded {
-                                    ProgrammerPanel(file: $selectedFile, bank: $bank, program: $program,
-                                                    status: memoryStatus, recall: loadProgram, record: saveProgram,
-                                                    compact: true)
+                                ZStack(alignment: .top) {
+                                    VStack(spacing: 0) { workspace(width: width) }
+                                        .id(selectedTab)
+                                        .transition(StudioMotion.panelTransition)
                                 }
-                                workspace(width: width)
+                                .studioMotion(.reveal, value: selectedTab)
                             }
-                        }
-                        .onChange(of: programmerExpanded) {
-                            scroll.scrollTo("workspace-start", anchor: .top)
                         }
                         .onChange(of: selectedTab) {
                             scroll.scrollTo("workspace-start", anchor: .top)
@@ -143,6 +149,7 @@ struct ContentView: View {
                 Menu(title(family.names)) {
                     ForEach(InstrumentPreset.allCases.filter { $0.family == family }) { preset in
                         Button(title(preset.names)) { loadInstrumentPreset(preset) }
+                            .help(title(preset.names))
                     }
                 }
             }
@@ -159,7 +166,9 @@ struct ContentView: View {
     private func programmerToggle(expanded: Bool) -> some View {
         let label = instrumentText("Programmer", "音色管理", "音色管理")
         return Button {
-            programmerExpanded = !expanded
+            withAnimation(StudioMotion.reveal.animation(reduced: reduceMotion)) {
+                programmerExpanded = !expanded
+            }
         } label: {
             Image(systemName: expanded ? "square.stack.fill" : "square.stack")
                 .frame(width: 40, height: 36)
@@ -176,8 +185,9 @@ struct ContentView: View {
     @ViewBuilder private func workspace(width: CGFloat) -> some View {
         switch selectedTab {
         case .synth:
-            StudioModules(controls: controls, switches: switches, spectral: spectralControls, width: width, changed: apply)
-            expressionPanel
+            SampleLoopPanel(patch: $parameters.sampleLoop, changed: apply)
+            StudioModules(controls: controls, switches: switches, spectral: spectralControls,
+                          expression: $parameters.expression, width: width, changed: apply)
         case .fx:
             Menu {
                 ForEach(RackTab.allCases.filter { $0 != .synth && $0 != .patch }) { effect in
@@ -189,11 +199,17 @@ struct ContentView: View {
                 Label(selectedEffect.title, systemImage: selectedEffect.icon)
                     .frame(minHeight: 36)
             }
+            .help(instrumentText("Select an effect to edit", "編集するエフェクトを選ぶ", "选择要编辑的效果"))
             .accessibilityLabel(instrumentText("Effect", "エフェクト", "效果"))
             .accessibilityValue(selectedEffect.title)
             .padding(.horizontal, 16)
-            EffectsWorkspace(rack: engine.effects, tab: selectedEffect,
-                             openPatch: { selectedTab = .patch })
+            ZStack(alignment: .top) {
+                EffectsWorkspace(rack: engine.effects, tab: selectedEffect,
+                                 openPatch: { selectedTab = .patch })
+                    .id(selectedEffect)
+                    .transition(StudioMotion.panelTransition)
+            }
+            .studioMotion(.reveal, value: selectedEffect)
         case .patch:
             EffectsPatchView(rack: engine.effects, editEffect: openEffect)
         }
@@ -213,7 +229,8 @@ struct ContentView: View {
 
         return StudioKeyboard(layout: layout, keyNotes:keyNotes, controls: controls,
                                    enabled: engine.isRunning, changed: apply,
-                                   noteOn: { engine.playNote($0) }, noteOff: { engine.releaseNote($0) })
+                                   noteOn: { engine.playNote($0) }, noteOff: { engine.releaseNote($0) },
+                                   midiPressed: engine.midiNotes)
             .frame(width: availableWidth, height: keyboardHeight)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
@@ -322,13 +339,15 @@ struct ContentView: View {
                         return title(SpectralOscillatorParameters.timbres[index])
                     }
                 }
+                if knob.key == \.spectral.center {
+                    return (2 * pow(10, amount)).formatted(.number.precision(.fractionLength(1))) + "×"
+                }
+                if knob.key == \.spectral.contour {
+                    return (amount * 2 - 1).formatted(.percent.precision(.fractionLength(0)).sign(strategy: .always(includingZero: false)))
+                }
                 return amount.formatted(.percent.precision(.fractionLength(0)))
             })
         }
-    }
-
-    private var expressionPanel: some View {
-        ExpressionPanel(parameters:$parameters.expression,changed:apply)
     }
 
     private func apply() {
@@ -339,22 +358,37 @@ struct ContentView: View {
     }
     private var memoryKey: String { "synth.rev3.v1.\(selectedFile).\(bank).\(program)" }
     private func loadInstrumentPreset(_ preset: InstrumentPreset) {
-        engine.noteOffCurrent()
-        parameters=preset.applying(to:parameters)
-        apply()
+        applyPreset(preset.applying(to: parameters))
         memoryStatus=title(preset.names)
     }
+    private func applyPreset(_ next: SynthParameters) {
+        withAnimation(StudioMotion.preset.animation(reduced: reduceMotion)) {
+            parameters = next
+        }
+        apply()
+    }
+
     private func saveProgram() {
-        guard let data=try? JSONEncoder().encode(Rev3Program(parameters)) else { return }
-        UserDefaults.standard.set(data,forKey:memoryKey)
+        do {
+            try SampleProgramStore.save(JSONEncoder().encode(Rev3Program(parameters)), key: memoryKey)
+        } catch {
+            memoryStatus = instrumentText("Save failed", "保存できませんでした", "保存失败")
+            return
+        }
         memoryStatus=instrumentText("Recorded","保存しました","已保存")
     }
     private func loadProgram() {
-        guard let data=UserDefaults.standard.data(forKey:memoryKey) else {
+        let stored: Data?
+        do { stored = try SampleProgramStore.load(memoryKey) }
+        catch {
+            memoryStatus = instrumentText("Read failed", "読み込みに失敗しました", "读取失败")
+            return
+        }
+        guard let data = stored else {
             let legacyKey="synth.preset.\(selectedFile == 1 ? "A":"B").\((bank-1)*8+program)"
             if selectedFile <= 2,let data=UserDefaults.standard.data(forKey:legacyKey),
                let migrated=Rev3Program.migratingLegacy(data),let next=migrated.applying(to:parameters) {
-                parameters=next; apply()
+                applyPreset(next)
                 memoryStatus=instrumentText("Legacy sound adapted to Rev3; original retained","旧音色をRev3用に変換しました（元データは保持）","旧音色已适配Rev3，保留原数据")
             } else { memoryStatus=instrumentText("Empty program","空きプログラム","空音色位") }
             return
@@ -362,7 +396,7 @@ struct ContentView: View {
         guard let program=try? JSONDecoder().decode(Rev3Program.self,from:data),let next=program.applying(to:parameters) else {
             memoryStatus=instrumentText("Could not read program","音色を読み込めませんでした","无法读取音色"); return
         }
-        parameters=next; apply()
+        applyPreset(next)
         memoryStatus=instrumentText("Recalled","読み込みました","已载入")
     }
 }

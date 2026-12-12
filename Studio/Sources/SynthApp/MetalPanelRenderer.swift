@@ -11,7 +11,7 @@ struct PanelLayout: Equatable {
     var showsSpectralOscillator = false
     static let oscillatorA = 3
     static let spectralKnobs = 28..<(28 + SpectralOscillatorParameters.knobs.count)
-    private static let spectralHeight: Float = 5.95
+    private static let spectralHeight: Float = 0.70 + Float((spectralKnobs.count + 2) / 3) * 1.75
     static func columns(for width: CGFloat) -> Int { width >= 900 ? 3 : (width >= 600 ? 2 : 1) }
     var rows: Int { (Rev3.sections.count+columns-1)/columns }
     var width: Float { masterVolumeOnly ? 0.88:Float(columns)*6.6+0.3 }

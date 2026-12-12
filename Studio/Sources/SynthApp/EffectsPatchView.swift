@@ -22,7 +22,9 @@ struct EffectsPatchView: View {
             }
             HStack(spacing:6) {
                 Button { source=nil; rack.serial() } label: { Label("SERIES",systemImage:"arrow.right").padding(.horizontal,10).frame(height:32) }
+                    .help(instrumentText("Wire effects in series", "エフェクトを直列接続する", "串联效果"))
                 Button { source=nil; rack.parallel() } label: { Label("PARALLEL",systemImage:"arrow.triangle.branch").padding(.horizontal,10).frame(height:32) }
+                    .help(instrumentText("Wire effects in parallel", "エフェクトを並列接続する", "并联效果"))
                 Spacer(minLength:0)
                 if source != nil { tool("xmark",instrumentText("Cancel cable","接続をキャンセル","取消连线")) { source=nil } }
             }.buttonStyle(HardwareButtonStyle())
@@ -36,20 +38,18 @@ struct EffectsPatchView: View {
                                 context.fill(Path(ellipseIn:CGRect(x:x,y:y,width:1.5,height:1.5)),with:.color(InstrumentFinish.metalEdge))
                             }
                         }
-                        for edge in rack.document.edges {
-                            guard let from=rack.document.nodes.first(where:{$0.id == edge.from}),let to=rack.document.nodes.first(where:{$0.id == edge.to}) else { continue }
-                            let a=point(from,output:true), b=point(to,output:false,port:edge.port)
-                            var path=Path(); path.move(to:a)
-                            let bend=min(120,max(55,abs(b.x-a.x)*0.45))
-                            path.addCurve(to:b,control1:CGPoint(x:a.x+bend,y:a.y),control2:CGPoint(x:b.x-bend,y:b.y))
-                            context.stroke(path,with:.color(.black.opacity(0.6)),lineWidth:6)
-                            if selected==from.id || selected==to.id {
-                                context.stroke(path,with:.color(from.kind.patchTone.opacity(0.14)),lineWidth:9)
-                            }
-                            context.stroke(path,with:.color(from.kind.patchTone.opacity(0.85)),style:StrokeStyle(lineWidth:2.5,lineCap:.round))
-                            context.stroke(path,with:.color(InstrumentFinish.ink.opacity(0.22)),lineWidth:0.7)
-                        }
                     }.allowsHitTesting(false)
+                    ZStack {
+                        ForEach(rack.document.edges) { edge in
+                            if let from = rack.document.nodes.first(where: { $0.id == edge.from }),
+                               let to = rack.document.nodes.first(where: { $0.id == edge.to }) {
+                                cable(from: from, to: to, port: edge.port)
+                                    .transition(.opacity)
+                            }
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .studioMotion(.reveal, value: rack.document.edges)
                     ForEach(rack.document.nodes) { node in nodeCard(node).zIndex(moving == node.id ? 2:(selected == node.id ? 1:0)).offset(x:CGFloat(node.x)+(moving == node.id ? offset.width:0),y:CGFloat(node.y)+(moving == node.id ? offset.height:0)) }
                 }.frame(width:960,height:650).background(InstrumentFinish.recess)
             }.frame(height:480).clipShape(RoundedRectangle(cornerRadius:6))
@@ -73,8 +73,30 @@ struct EffectsPatchView: View {
                     }
                 }
             } label: { Label(instrumentText("Cables","ケーブル","连线"),systemImage:"cable.connector").font(InstrumentFinish.legend(10)) }
+            .help(instrumentText("Show or hide the list of patch cables", "接続済みケーブルの一覧を開閉する", "展开或收起连线列表"))
         }.foregroundStyle(InstrumentFinish.ink).padding(.horizontal,16).padding(.vertical,12)
     }
+    private func cable(from: FXNode, to: FXNode, port: String) -> some View {
+        Canvas { context, _ in
+            let start = point(from, output: true)
+            let end = point(to, output: false, port: port)
+            let bend = min(120, max(55, abs(end.x - start.x) * 0.45))
+            var path = Path()
+            path.move(to: start)
+            path.addCurve(to: end,
+                          control1: CGPoint(x: start.x + bend, y: start.y),
+                          control2: CGPoint(x: end.x - bend, y: end.y))
+            context.stroke(path, with: .color(.black.opacity(0.6)), lineWidth: 6)
+            if selected == from.id || selected == to.id {
+                context.stroke(path, with: .color(from.kind.patchTone.opacity(0.14)), lineWidth: 9)
+            }
+            context.stroke(path, with: .color(from.kind.patchTone.opacity(0.85)),
+                           style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            context.stroke(path, with: .color(InstrumentFinish.ink.opacity(0.22)), lineWidth: 0.7)
+        }
+        .accessibilityHidden(true)
+    }
+
     private func nodeCard(_ node: FXNode) -> some View {
         ZStack(alignment:.topLeading) {
             PatchNodeCard(node:node,selected:selected==node.id || source==node.id,
@@ -94,6 +116,7 @@ struct EffectsPatchView: View {
                             Text(index == 0 ? "A":"B").font(InstrumentFinish.legend(8))
                             Slider(value:Binding(get:{Double(node.settings.values[index])},set:{ value in rack.update(.mixer) { $0.values[index]=Float(value) } }),in:0...1)
                                 .frame(width:62).accessibilityLabel(index == 0 ? "Mix A":"Mix B")
+                                .help(instrumentText("Adjust the level of mixer input \(index == 0 ? "A" : "B")", "ミキサー入力 \(index == 0 ? "A" : "B") の音量を調整", "调节混音器输入 \(index == 0 ? "A" : "B") 的音量"))
                         }
                     }
                 }.position(x:cardWidth/2,y:126)
@@ -112,7 +135,10 @@ struct EffectsPatchView: View {
                 Circle().fill(InstrumentFinish.recess).frame(width:16,height:16)
                 Circle().strokeBorder(color.opacity(connected ? 1:0.55),lineWidth:1.5).frame(width:12,height:12)
                 Circle().fill(connected || (source==node.id && output) ? color:InstrumentFinish.metal).frame(width:5,height:5)
-            }.frame(width:28,height:28).contentShape(Rectangle())
+            }
+            .studioMotion(.press, value: connected)
+            .studioMotion(.press, value: output && source == node.id)
+            .frame(width:28,height:28).contentShape(Rectangle())
                 .overlay(alignment:output ? .leading:.trailing) {
                     Text(output ? "OUT":port=="b" ? "B":node.kind == .mixer ? "A":"IN")
                         .font(InstrumentFinish.legend(7)).foregroundStyle(InstrumentFinish.muted)
@@ -124,6 +150,7 @@ struct EffectsPatchView: View {
             .contextMenu {
                 ForEach(rack.document.edges.filter { output ? $0.from == node.id:($0.to == node.id && $0.port == port) }) { edge in
                     Button(instrumentText("Disconnect ","接続を解除：","断开连接：")+EffectKind(rawValue:output ? edge.to:edge.from)!.title) { rack.execute(.disconnect(edge.id)) }
+                        .help(instrumentText("Remove this cable", "このケーブルを外す", "移除此连线"))
                 }
             }
     }

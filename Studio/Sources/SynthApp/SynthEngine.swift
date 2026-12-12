@@ -39,8 +39,9 @@ final class SynthEngine: ObservableObject {
     private var lastNote: Int = 48
     private var isKeyboardUpdate = false
     private var heldNotes = Set<Int>()
-    private var midiNotes = Set<Int>()
+    private(set) var midiNotes = Set<Int>()
     private let midi=MIDIInput()
+    private var recovery: StandaloneAudioRecovery?
     private var isStarting=false
 
     private let componentDescription = AudioComponentDescription(
@@ -58,6 +59,13 @@ final class SynthEngine: ObservableObject {
         engine=hostedUnit==nil ? AVAudioEngine():nil
         if let hostedUnit {
             audioUnit=hostedUnit;isRunning=true;hostParameters=sharedParams.snapshot()
+        }
+        if let engine {
+            recovery = StandaloneAudioRecovery(engine: engine, suspend: { [weak self] in
+                self?.stopGraph()
+            }, recover: { [weak self] in
+                self?.restoreOutput()
+            })
         }
         _ = effects
         midi.action = { [weak self] in self?.receiveMIDI($0) }
@@ -78,54 +86,81 @@ final class SynthEngine: ObservableObject {
             }
             return
         }
-        if isRunning || isStarting { return }
-        guard let engine else { return }
+        recovery?.wantsPlayback = true
+        restoreOutput()
+    }
+
+    private func restoreOutput(canRetry: Bool = true) {
+        guard let engine, !isStarting else { return }
+        if engine.isRunning && node != nil { return }
         startupError=nil
         isStarting=true
         defer { isStarting=false }
         do {
-            // The standalone instrument owns its DSP directly. Component-registry
-            // lookup can reject a process-local registration in a sandboxed app.
-            let unit=try ProphetLikeAudioUnit(componentDescription:componentDescription,options:[],
-                                             parameters:sharedParams,effects:sharedEffects)
-            audioUnit=unit
-            let rate=engine.outputNode.inputFormat(forBus:0).sampleRate
-            guard rate.isFinite,rate>0,let format=AVAudioFormat(standardFormatWithSampleRate:rate,channels:2) else {
-                throw NSError(domain:NSOSStatusErrorDomain,code:Int(kAudioUnitErr_FormatNotSupported))
-            }
-            try unit.outputBusses[0].setFormat(format)
-            try unit.allocateRenderResources()
-            let render=unit.internalRenderBlock
-            let source=AVAudioSourceNode(format:format) { silent,timestamp,frames,buffers in
-                var flags=AudioUnitRenderActionFlags()
-                let status=render(&flags,timestamp,frames,0,buffers,nil,nil)
-                silent.pointee=ObjCBool(flags.contains(.unitRenderAction_OutputIsSilence))
-                return status
-            }
-            node=source
-            engine.attach(source)
-            engine.connect(source,to:engine.mainMixerNode,format:format)
+            // The main mixer's implicit hardware connection follows the new device
+            // format on restart. Keep the source at its own rate so voices, loop
+            // positions, effects tails and the MIDI port survive the change.
+            if node == nil { try attachSource(to: engine) }
             try engine.start()
-            lastNote=Int(midiNote.rounded())
             isRunning=true
             midi.start()
         } catch {
+            if canRetry && isRunning {
+                recovery?.retry { [weak self] in self?.restoreOutput(canRetry: false) }
+                return
+            }
             startupError=error.localizedDescription
             audioLog.error("Audio engine start failed: \(error.localizedDescription,privacy:.public)")
-            stop()
+            stopGraph()
         }
+    }
+
+    private func attachSource(to engine: AVAudioEngine) throws {
+        #if os(iOS)
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try session.setActive(true)
+        #endif
+        // The standalone instrument owns its DSP directly. Component-registry
+        // lookup can reject a process-local registration in a sandboxed app.
+        let unit=try ProphetLikeAudioUnit(componentDescription:componentDescription,options:[],
+                                         parameters:sharedParams,effects:sharedEffects)
+        audioUnit=unit
+        let rate=engine.outputNode.inputFormat(forBus:0).sampleRate
+        guard rate.isFinite,rate>0,let format=AVAudioFormat(standardFormatWithSampleRate:rate,channels:2) else {
+            throw NSError(domain:NSOSStatusErrorDomain,code:Int(kAudioUnitErr_FormatNotSupported))
+        }
+        try unit.outputBusses[0].setFormat(format)
+        try unit.allocateRenderResources()
+        let render=unit.internalRenderBlock
+        let source=AVAudioSourceNode(format:format) { silent,timestamp,frames,buffers in
+            var flags=AudioUnitRenderActionFlags()
+            let status=render(&flags,timestamp,frames,0,buffers,nil,nil)
+            silent.pointee=ObjCBool(flags.contains(.unitRenderAction_OutputIsSilence))
+            return status
+        }
+        node=source
+        engine.attach(source)
+        engine.connect(source,to:engine.mainMixerNode,format:format)
     }
 
     func stop() {
         if isHosted { noteOffCurrent();return } // Host owns the render lifecycle.
-        isStarting=false
+        recovery?.wantsPlayback = false
+        stopGraph()
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
+    }
+
+    private func stopGraph() {
         midi.stop()
         for note in heldNotes.union(midiNotes) { audioUnit?.noteOff(note) }
         heldNotes.removeAll();midiNotes.removeAll()
         gateOn = false
         engine?.stop()
         if let node {
-            engine?.disconnectNodeInput(node)
+            engine?.disconnectNodeOutput(node)
             engine?.detach(node)
             self.node = nil
         }

@@ -51,7 +51,9 @@ struct PatchNodeCard:View {
                     Text(PatchNodeLayout.shortName(node.kind)).font(InstrumentFinish.legend(11)).lineLimit(1)
                     Spacer(minLength:0)
                     Image(systemName:"line.3.horizontal").font(.system(size:8)).foregroundStyle(InstrumentFinish.muted.opacity(0.55))
-                }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:4)
+                }.contentShape(Rectangle())
+                    .help(instrumentText("Drag to move this effect", "ドラッグでエフェクトを移動", "拖动以移动此效果"))
+                    .gesture(DragGesture(minimumDistance:4)
                     .onChanged { select();moving($0.translation) }.onEnded { moved($0.translation) })
                 if effect {
                     Button(action:bypass) {

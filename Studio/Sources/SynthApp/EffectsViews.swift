@@ -39,6 +39,7 @@ struct RackTabStrip: View {
                         .padding(.horizontal, 2)
                 }
                 .buttonStyle(HardwareButtonStyle(selected: selection == tab))
+                .help(instrumentText("Open \(tab.rawValue)", "\(tab.rawValue) 画面を開く", "打开 \(tab.rawValue) 页面"))
                 .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
         }
@@ -112,9 +113,12 @@ struct EffectModule: View {
             }
             HStack(spacing:8) {
                 Circle().fill(state.enabled ? InstrumentFinish.amber:InstrumentFinish.amberOff).frame(width:6,height:6)
+                    .shadow(color: state.enabled ? InstrumentFinish.amber.opacity(0.7) : .clear, radius: 4)
+                    .studioMotion(.press, value: state.enabled)
                 Picker(instrumentText("Mode","モード","模式"),selection:Binding(get:{state.mode},set:{ value in rack.update(kind) { $0.mode=value } })) {
                     ForEach(kind.modes.indices,id:\.self) { Text(kind.modes[$0]).tag($0) }
                 }.labelsHidden().pickerStyle(.menu).tint(InstrumentFinish.ink)
+                    .help(instrumentText("Select the effect mode", "エフェクトのモードを選ぶ", "选择效果模式"))
                 Spacer(minLength:0)
                 if kind == .time || kind == .pedal {
                     Button { rack.tap(kind) } label: { Text("TAP").frame(width:44,height:32) }
@@ -136,6 +140,7 @@ struct EffectModule: View {
                     }
                 }.buttonStyle(.plain)
                     .accessibilityLabel(instrumentText("Effect bypass","エフェクトバイパス","效果旁通"))
+                    .help(instrumentText("Enable or bypass this effect", "エフェクトの有効／バイパスを切り替える", "切换此效果的启用或旁通"))
                     .accessibilityValue(state.enabled ? instrumentText("Engaged","有効","启用"):instrumentText("Bypassed","バイパス","旁通"))
                 Spacer(minLength:4)
                 PanelScrew()
@@ -176,7 +181,9 @@ struct EffectModule: View {
                     }.buttonStyle(.plain)
                         .help(instrumentText("Recall; secondary click to store","読み込み。右クリック／長押しで保存","载入；右键或长按保存"))
                         .accessibilityLabel(instrumentText("Preset ","プリセット ","预设 ")+["A","B","C"][index])
-                        .contextMenu { Button(instrumentText("Store here","ここに保存","保存到此处")) { rack.storePedal(index) } }
+                        .contextMenu { Button(instrumentText("Store here","ここに保存","保存到此处")) { rack.storePedal(index) }
+                            .help(instrumentText("Overwrite this pedal preset", "このペダルプリセットを上書き保存", "覆盖此踏板预设"))
+                        }
                 }
             }
             if state.mode == 3 {
@@ -209,6 +216,8 @@ struct FootswitchFace: View {
             .overlay { Circle().fill(LinearGradient(colors:[Color(white:0.65),Color(white:0.28)],startPoint:.top,endPoint:.bottom)).padding(7) }
             .overlay { Circle().strokeBorder(.black.opacity(0.6),lineWidth:1).padding(7) }
             .shadow(color:.black.opacity(0.6),radius:2,y:active ? 1:3)
+            .scaleEffect(active ? 0.96 : 1)
+            .studioMotion(.settle, value: active)
             .accessibilityHidden(true)
     }
 }
@@ -242,7 +251,11 @@ struct FXKnob: View {
                 Circle().fill(AngularGradient(colors:[Color(white:0.75),Color(white:0.25),.white,Color(white:0.35),Color(white:0.75)],center:.center)).frame(width:31,height:31)
                 Capsule().fill(InstrumentFinish.ink).frame(width:2,height:11).offset(y:-16)
                     .rotationEffect(.degrees(-135+Double(current)*270))
-            }.frame(width:70,height:70).contentShape(Rectangle())
+            }
+                .frame(width:70,height:70)
+                .scaleEffect(dragStart != nil ? 0.96 : 1)
+                .studioMotion(dragStart != nil ? .press : .release, value: dragStart != nil)
+                .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance:0).onChanged { event in
                     if dragStart == nil { dragStart=value }
                     let next=min(1,max(0,(dragStart ?? value)-Float(event.translation.height)/150))

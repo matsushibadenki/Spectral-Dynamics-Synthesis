@@ -1,7 +1,7 @@
 // Synthesized instrument references for judging attack, decay and sustained level.
 // Separate from user memory slots; no factory program data is installed or replaced.
 enum InstrumentPreset: String, CaseIterable, Identifiable {
-    case prophetRev2
+    case prophetRev2, formantPad, glassPluck
     case piano, violin, viola, cello, doubleBass, pizzicato, harp
     case piccolo, flute, oboe, clarinet, bassoon
     case trumpet, frenchHorn, trombone, tuba
@@ -24,7 +24,7 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
 
     var family: Family {
         switch self {
-        case .prophetRev2: .synthesizers
+        case .prophetRev2, .formantPad, .glassPluck: .synthesizers
         case .violin, .viola, .cello, .doubleBass, .pizzicato, .harp: .strings
         case .piccolo, .flute, .oboe, .clarinet, .bassoon: .woodwinds
         case .trumpet, .frenchHorn, .trombone, .tuba: .brass
@@ -36,6 +36,8 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
     var names: [String] {
         switch self {
         case .prophetRev2: return ["Prophet-5 Rev.2", "Prophet-5 Rev.2", "Prophet-5 Rev.2"]
+        case .formantPad: return ["Formant Pad", "フォルマント・パッド", "共振峰铺底"]
+        case .glassPluck: return ["Glass Pluck", "グラス・プラック", "玻璃拨音"]
         case .piano: return ["Piano", "ピアノ", "钢琴"]
         case .violin: return ["Violin", "バイオリン", "小提琴"]
         case .viola: return ["Viola", "ヴィオラ", "中提琴"]
@@ -72,6 +74,34 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
             p.resonance = 0.28
             p.filterEnvAmount = 0.35
             p.lfoToOscA = true
+        case .formantPad:
+            p.spectral.blend = 1
+            p.spectral.timbre = 0.52
+            p.spectral.modulation = 0.28
+            p.spectral.formant = 0.84
+            p.spectral.center = 0.43
+            p.spectral.contour = 0.92
+            p.oscALevel = 0.65
+            p.oscBLevel = 0.16
+            p.oscBSaw = false
+            p.oscBTriangle = true
+            p.cutoffNorm = 0.66
+            p.envBAttack = 0.28
+            p.envBSustain = 0.86
+            p.envBRelease = 1.1
+        case .glassPluck:
+            p.spectral.blend = 1
+            p.spectral.timbre = 0.67
+            p.spectral.formant = 0.74
+            p.spectral.center = 0.74
+            p.spectral.contour = 0.04
+            p.oscALevel = 0.62
+            p.oscBLevel = 0
+            p.cutoffNorm = 0.78
+            p.envBAttack = 0.002
+            p.envBDecay = 0.72
+            p.envBSustain = 0
+            p.envBRelease = 0.32
         case .piano:
             // Triangle body and a narrow upper-octave pulse give a rounded body
             // with a bright hammer-like transient. Both envelopes decay to zero.
@@ -92,8 +122,24 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
         default:
             orchestralVoice(&p)
         }
+        p.spectral.attackNoise = articulationNoise
         return Rev3Program(p)
     }
+    private var articulationNoise: Float {
+        switch self {
+        case .violin: 0.26
+        case .viola: 0.24
+        case .cello: 0.28
+        case .doubleBass: 0.30
+        case .piccolo: 0.28
+        case .flute: 0.42
+        case .oboe: 0.18
+        case .clarinet: 0.20
+        case .bassoon: 0.23
+        default: 0
+        }
+    }
+
     private func orchestralVoice(_ p: inout SynthParameters) {
         p.spectral.blend = 1
         p.spectral.modulation = 0.16
@@ -189,7 +235,7 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
                 p.oscAFrequency = 36; p.oscBFrequency = 36; p.oscBLevel = 0.32
                 p.cutoffNorm = 0.76; p.envBDecay = 1.7; p.envBRelease = 0.37
             }
-        case .prophetRev2, .piano, .violin:
+        case .prophetRev2, .formantPad, .glassPluck, .piano, .violin:
             break
         }
     }

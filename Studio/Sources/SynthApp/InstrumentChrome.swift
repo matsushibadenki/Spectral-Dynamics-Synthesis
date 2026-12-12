@@ -128,7 +128,11 @@ struct HardwareButtonStyle: ButtonStyle {
                             .padding(.top, 3)
                     }
                 }
+                .scaleEffect(pressed ? 0.96 : 1)
                 .offset(y: pressed ? 1 : 0)
+                .studioMotion(pressed ? .press : .release, value: pressed)
+                .studioMotion(.settle, value: selected)
+                .studioMotion(.settle, value: hovering)
                 .onHover { hovering=$0 }
         }
     }
@@ -142,9 +146,9 @@ struct ProgramReadout: View {
         VStack(spacing:4) {
             Text("FILE  BANK  PROGRAM").font(InstrumentFinish.legend(8)).tracking(0.5).foregroundStyle(InstrumentFinish.muted).lineLimit(1)
             HStack(spacing:10) {
-                SegmentDigit(value:file)
-                SegmentDigit(value:bank)
-                SegmentDigit(value:program)
+                animatedDigit(file)
+                animatedDigit(bank)
+                animatedDigit(program)
             }.padding(.horizontal,12).padding(.vertical,7)
                 .background(
                     LinearGradient(colors: [Color(red: 0.02, green: 0.035, blue: 0.04), Color(red: 0.035, green: 0.055, blue: 0.065)],
@@ -159,8 +163,18 @@ struct ProgramReadout: View {
         }
         .fixedSize(horizontal:true,vertical:false)
         .accessibilityElement(children:.ignore)
+        .help(instrumentText("Current file, bank, and program", "現在のファイル・バンク・プログラム", "当前文件、音色库与音色位"))
         .accessibilityLabel(instrumentText("Program","プログラム","音色"))
         .accessibilityValue("\(file) · \(bank)–\(program)")
+    }
+
+    private func animatedDigit(_ value: Int) -> some View {
+        ZStack {
+            SegmentDigit(value: value)
+                .id(value)
+                .transition(.opacity)
+        }
+        .studioMotion(.press, value: value)
     }
 }
 
@@ -281,6 +295,7 @@ struct ProgrammerPanel: View {
                     Button { value.wrappedValue=item } label: {
                         if item == value.wrappedValue { Label("\(item)",systemImage:"checkmark") } else { Text("\(item)") }
                     }
+                    .help(instrumentText("Select \(label) \(item)", "\(label) \(item) を選択", "选择 \(label) \(item)"))
                 }
             }
             .help(instrumentText("Advance selection; secondary click to choose directly","クリックで次へ。右クリック／長押しで直接選択","点击切换，右键或长按直接选择"))
@@ -295,20 +310,31 @@ struct ProgrammerPanel: View {
                     Text("\(number)").frame(maxWidth:.infinity,minHeight:32).padding(.horizontal,1)
                 }
                 .buttonStyle(HardwareButtonStyle(selected:program == number))
+                .help(instrumentText("Select and recall program \(number)", "プログラム \(number) を選択して読み込む", "选择并载入音色 \(number)"))
                 .accessibilityLabel(instrumentText("Program \(number)","プログラム \(number)","音色 \(number)"))
                 .accessibilityAddTraits(program == number ? .isSelected:[])
             }
         }
     }
     private var actions: some View {
-        HStack(spacing:6) {
+        HStack(spacing: 6) {
             Button(action: recall) { Image(systemName: "arrow.down.doc").frame(width: 32, height: 32) }
-                .help(instrumentText("Recall saved program", "保存音色を読み込む", "载入已存音色"))
+                .buttonStyle(HardwareButtonStyle())
                 .accessibilityLabel(instrumentText("Recall saved program", "保存音色を読み込む", "载入已存音色"))
-            Button(action:record) { Image(systemName:"record.circle").frame(width:32,height:32) }
-                .help(instrumentText("Record program","音色を保存","保存音色"))
-                .accessibilityLabel(instrumentText("Record program","音色を保存","保存音色"))
-        }.buttonStyle(HardwareButtonStyle())
+                .help(instrumentText(
+                    "Load the saved sound from File \(file), Bank \(bank), Program \(program)",
+                    "ファイル \(file)・バンク \(bank)・プログラム \(program) の保存音色を読み込む",
+                    "载入文件 \(file)、音色库 \(bank)、音色位 \(program) 中保存的音色"
+                ))
+            Button(action: record) { Image(systemName: "record.circle").frame(width: 32, height: 32) }
+                .buttonStyle(HardwareButtonStyle())
+                .accessibilityLabel(instrumentText("Save program", "音色を保存", "保存音色"))
+                .help(instrumentText(
+                    "Save the current sound to File \(file), Bank \(bank), Program \(program). Replaces any saved sound in that slot.",
+                    "現在の音色をファイル \(file)・バンク \(bank)・プログラム \(program) に保存する（保存済みの音色は上書き）",
+                    "将当前音色保存到文件 \(file)、音色库 \(bank)、音色位 \(program)，并覆盖该位置的已有音色"
+                ))
+        }
     }
     private var statusLabel: some View {
         Text(status.isEmpty ? " ":status).font(InstrumentFinish.legend(9))

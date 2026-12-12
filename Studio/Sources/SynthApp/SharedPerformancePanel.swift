@@ -10,6 +10,7 @@ struct StudioKeyboard: View {
     let changed: () -> Void
     let noteOn: (Int) -> Void
     let noteOff: (Int) -> Void
+    var midiPressed: Set<Int> = []
     @State private var activeNotes=Set<Int>()
     @State private var wheelStart=[Int:Double]()
 
@@ -138,7 +139,7 @@ struct StudioKeyboard: View {
     private func pianoKeys(size: CGSize) -> some View {
         let rect = keyboardRect(size:size)
         return PianoKeyboardView(layout:PianoKeyboardLayout(white:keyNotes),
-                                 pressed:activeNotes,showLabels:rect.height >= 64,
+                                 pressed:activeNotes.union(midiPressed),showLabels:rect.height >= 64,
                                  miniature:rect.height < 100,
                                  onTouches: { notes in
             guard enabled else { return }
@@ -369,7 +370,10 @@ struct PianoKeyboardView: View {
                         .padding(.bottom, miniature ? 5 : 13)
                 }
             }
+            .scaleEffect(x: 1, y: down ? (black ? 0.91 : 0.95) : 1, anchor: .top)
+            .studioMotion(down ? .keyPress : .release, value: down)
             .accessibilityElement(children: .ignore)
+            .help(pianoKeyName(note))
             .accessibilityLabel(Text(verbatim: pianoKeyName(note)))
             .accessibilityValue(down ? instrumentText("Pressed","押鍵中","已按下") : instrumentText("Released","離鍵","已松开"))
             .accessibilityAddTraits(.isButton)

@@ -14,6 +14,29 @@ struct SpectralOscillatorSettings: Codable, Equatable {
     var flow: Float = 0.5
     var coupling: Float = 0.42
     var motion: Float = 0.35
+    var formant: Float = 0
+    var center: Float = 0.5
+    var contour: Float = 0.5
+    var attackNoise: Float = 0
+}
+
+extension SpectralOscillatorSettings {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        blend = try values.decode(Float.self, forKey: .blend)
+        timbre = try values.decode(Float.self, forKey: .timbre)
+        modulation = try values.decode(Float.self, forKey: .modulation)
+        tilt = try values.decode(Float.self, forKey: .tilt)
+        balance = try values.decode(Float.self, forKey: .balance)
+        diffusion = try values.decode(Float.self, forKey: .diffusion)
+        flow = try values.decode(Float.self, forKey: .flow)
+        coupling = try values.decode(Float.self, forKey: .coupling)
+        motion = try values.decode(Float.self, forKey: .motion)
+        formant = try values.decodeIfPresent(Float.self, forKey: .formant) ?? formant
+        center = try values.decodeIfPresent(Float.self, forKey: .center) ?? center
+        contour = try values.decodeIfPresent(Float.self, forKey: .contour) ?? contour
+        attackNoise = try values.decodeIfPresent(Float.self, forKey: .attackNoise) ?? attackNoise
+    }
 }
 
 enum SpectralOscillatorParameters {
@@ -34,7 +57,11 @@ enum SpectralOscillatorParameters {
         .init(id: "sdsDiffusion", label: "DIFFUSION", names: ["Diffusion", "拡散", "扩散"], key: \.spectral.diffusion, range: 0...1, curve: 0),
         .init(id: "sdsFlow", label: "FLOW", names: ["Spectral flow", "移流", "频谱流动"], key: \.spectral.flow, range: 0...1, curve: 0),
         .init(id: "sdsCoupling", label: "COUPLING", names: ["Partial coupling", "倍音結合", "泛音耦合"], key: \.spectral.coupling, range: 0...1, curve: 0),
-        .init(id: "sdsMotion", label: "MOTION", names: ["Phase motion", "位相の揺らぎ", "相位变化"], key: \.spectral.motion, range: 0...1, curve: 0)
+        .init(id: "sdsMotion", label: "MOTION", names: ["Phase motion", "位相の揺らぎ", "相位变化"], key: \.spectral.motion, range: 0...1, curve: 0),
+        .init(id: "sdsFormant", label: "FORMANT", names: ["Formant strength", "フォルマントの強さ", "共振峰强度"], key: \.spectral.formant, range: 0...1, curve: 0),
+        .init(id: "sdsCenter", label: "CENTER", names: ["Formant center harmonic", "フォルマントの中心倍音", "共振峰中心谐波"], key: \.spectral.center, range: 0...1, curve: 0),
+        .init(id: "sdsContour", label: "CONTOUR", names: ["Harmonic decay or bloom", "倍音の減衰・膨らみ", "谐波衰减或渐强"], key: \.spectral.contour, range: 0...1, curve: 0),
+        .init(id: "sdsAttackNoise", label: "ATTACK NOISE", names: ["Attack noise", "アタックノイズ", "起音噪声"], key: \.spectral.attackNoise, range: 0...1, curve: 0)
     ]
 }
 
@@ -49,7 +76,8 @@ final class SpectralOscillator {
         sds_osc_prepare(bank, rate, UInt32(oversampling), SDSOscillatorControls(
             timbre: settings.timbre, modulation: settings.modulation, tilt: settings.tilt,
             balance: settings.balance, diffusion: settings.diffusion, flow: settings.flow,
-            coupling: settings.coupling, motion: settings.motion
+            coupling: settings.coupling, motion: settings.motion,
+            formant: settings.formant, center: settings.center, contour: settings.contour
         ))
     }
 

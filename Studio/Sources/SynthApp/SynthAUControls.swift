@@ -38,13 +38,16 @@ struct SynthAUControl {
         case .toggle: range = 0...1; unit = .boolean
         case .wheel(_, let bounds): range = bounds; unit = .generic
         }
+        var flags: AudioUnitParameterOptions = [.flag_IsReadable, .flag_IsWritable]
+        if address == SynthAUControls.masterVolumeAddress { flags.insert(.flag_CanRamp) }
         return AUParameterTree.createParameter(withIdentifier: identifier, name: name, address: address,
             min: range.lowerBound, max: range.upperBound, unit: unit, unitName: nil,
-            flags: [.flag_IsReadable, .flag_IsWritable], valueStrings: nil, dependentParameters: nil)
+            flags: flags, valueStrings: nil, dependentParameters: nil)
     }
 }
 
 enum SynthAUControls {
+    static let masterVolumeAddress: AUParameterAddress = 25
     // Keep existing host addresses and parameter-tree order for saved automation.
     static let all: [SynthAUControl] = {
         var controls = Rev3.knobs.enumerated().map { index, knob in

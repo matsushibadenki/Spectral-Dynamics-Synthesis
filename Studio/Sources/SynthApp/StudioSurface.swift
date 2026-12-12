@@ -171,19 +171,6 @@ struct StudioDial: View {
                     }
                     context.stroke(track, with: .color(.black.opacity(0.45)),
                                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                    // Active illuminated value arc
-                    if control.normalized > 0.005 {
-                        let active = Path { path in
-                            path.addArc(center: center, radius: 26.5,
-                                        startAngle: .degrees(135),
-                                        endAngle: .degrees(135 + control.normalized * 270),
-                                        clockwise: false)
-                        }
-                        context.stroke(active, with: .color(InstrumentFinish.amber.opacity(0.35)),
-                                       style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
-                        context.stroke(active, with: .color(InstrumentFinish.amber),
-                                       style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                    }
                     for tick in 0...20 {
                         let angle = Double(tick) / 20 * 1.5 * .pi + 0.75 * .pi
                         let inside = tick.isMultiple(of: 5) ? 28.0 : 29.0
@@ -194,6 +181,10 @@ struct StudioDial: View {
                         context.stroke(mark, with: .color(InstrumentFinish.muted.opacity(tick.isMultiple(of: 5) ? 0.80 : 0.40)), lineWidth: tick.isMultiple(of: 5) ? 1.1 : 0.8)
                     }
                 }
+                KnobValueArc(amount: control.normalized)
+                    .stroke(InstrumentFinish.amber.opacity(0.35), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+                KnobValueArc(amount: control.normalized)
+                    .stroke(InstrumentFinish.amber, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 // Knurled outer skirt
                 Circle().fill(SurfaceMaterial.dialSkirt).frame(width: 45, height: 45)
                     .overlay {
@@ -245,6 +236,9 @@ struct StudioDial: View {
                     .rotationEffect(.degrees(-135 + control.normalized * 270))
             }
             .frame(width: 64, height: 64)
+            .scaleEffect(origin != nil ? 0.96 : 1)
+            .studioMotion(origin != nil ? .press : .release, value: origin != nil)
+            .studioMotion(.settle, value: hovering)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .gesture(DragGesture(minimumDistance: 1).onChanged {
@@ -269,10 +263,29 @@ struct StudioDial: View {
     }
 }
 
+private struct KnobValueArc: Shape {
+    var amount: Double
+
+    var animatableData: Double {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard amount > 0.005 else { return Path() }
+        return Path { path in
+            path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: 26.5,
+                        startAngle: .degrees(135), endAngle: .degrees(135 + 270 * min(amount, 1)),
+                        clockwise: false)
+        }
+    }
+}
+
 struct StudioModules: View {
     let controls: [PanelControl]
     let switches: [PanelSwitch]
     let spectral: [PanelControl]
+    @Binding var expression: ExpressionParameters
     let width: CGFloat
     let changed: () -> Void
 
@@ -323,7 +336,8 @@ struct StudioModules: View {
                     .frame(height: 1)
                 PanelScrew()
             }
-            dials(section.knobs.filter { $0 != 25 }.map { controls[$0] })
+            dials(section.knobs.filter { $0 != 25 }.map { controls[$0] } + expressionDials(for: index))
+            if index == 6 { filterSlope }
             if !section.switches.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), spacing: 5)], spacing: 5) {
                     ForEach(section.switches, id: \.self) { item in
@@ -347,6 +361,19 @@ struct StudioModules: View {
                             .tracking(1.0)
                             .foregroundStyle(InstrumentFinish.muted)
                         Spacer(minLength: 0)
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 13))
+                            .foregroundStyle(InstrumentFinish.muted)
+                            .accessibilityLabel(instrumentText("Harmonic shaping", "倍音の調整", "谐波塑形"))
+                            .help(instrumentText(
+                                "FORMANT boosts a harmonic band. CENTER moves it. CONTOUR moves from decay to bloom.",
+                                "FORMANTで倍音の山を強調し、CENTERで位置を移動します。CONTOURは左で減衰、右で膨らみます。",
+                                "FORMANT 增强一组谐波，CENTER 移动峰值。CONTOUR 向左衰减，向右渐强。"
+                            ))
+                    }
+                    if let timbre = spectral.first(where: { $0.label == "TIMBRE" }),
+                       let diffusion = spectral.first(where: { $0.label == "DIFFUSION" }) {
+                        SpectralXYPad(horizontal: timbre, vertical: diffusion, changed: changed)
                     }
                     dials(spectral)
                 }
@@ -366,6 +393,60 @@ struct StudioModules: View {
         }
         .padding(12)
         .modifier(StudioPlate())
+    }
+
+    private func expressionDials(for section: Int) -> [PanelControl] {
+        switch section {
+        case 3:
+            [expressionDial("OSC COLOR", instrumentText("Waveform character of both oscillators", "両オシレーターの波形の質感", "两个振荡器的波形质感"), key: \.oscillatorColor)]
+        case 5:
+            [expressionDial("SUB", instrumentText("Sub oscillator level", "サブオシレーターの音量", "低音振荡器音量"), key: \.sub),
+             expressionDial("MIX DRIVE", instrumentText("Pre-filter mixer saturation", "フィルター前のミキサー飽和", "滤波前的混音饱和"), key: \.mixerDrive)]
+        case 6:
+            [expressionDial("MOTION", instrumentText("Filter motion depth", "フィルターの揺らぎの深さ", "滤波调制深度"), key: \.motion),
+             expressionDial("RATE", instrumentText("Shared rate for filter motion and auto pan", "フィルターの揺らぎとオートパンの共通速度", "滤波调制与自动声像的共用速率"), key: \.rate, range: 0.05...8),
+             expressionDial("LADDER", instrumentText("Ladder filter blend", "ラダーフィルター混合", "梯形滤波混合"), key: \.ladder),
+             expressionDial("DRIVE", instrumentText("Ladder drive", "ラダーフィルターのドライブ", "梯形滤波驱动"), key: \.drive),
+             expressionDial("FEEDBACK", instrumentText("Ladder feedback", "ラダーフィルターのフィードバック", "梯形滤波反馈"), key: \.feedback)]
+        case 9:
+            [expressionDial("AUTO PAN", instrumentText("Auto pan depth", "オートパンの深さ", "自动声像深度"), key: \.pan)]
+        default:
+            []
+        }
+    }
+
+    private func expressionDial(_ label: String, _ title: String,
+                                key: WritableKeyPath<ExpressionParameters, Float>,
+                                range: ClosedRange<Double> = 0...1) -> PanelControl {
+        let value = Binding(get: { Double(expression[keyPath: key]) },
+                            set: { expression[keyPath: key] = Float($0) })
+        return PanelControl(label: label, title: title, value: value, range: range,
+                            resetValue: Double(ExpressionParameters()[keyPath: key]),
+                            valueLabel: { normalized in
+            if key == \.rate {
+                return (0.05 + normalized * 7.95).formatted(.number.precision(.fractionLength(2))) + " Hz"
+            }
+            return normalized.formatted(.percent.precision(.fractionLength(0)))
+        })
+    }
+
+    private var filterSlope: some View {
+        let selected = Int((ExpressionParameters.unit(expression.slope) * 3).rounded()) + 1
+        return HStack(spacing: 6) {
+            Text("dB/OCT").font(InstrumentFinish.legend(8)).foregroundStyle(InstrumentFinish.muted)
+            ForEach(1...4, id: \.self) { poles in
+                Button {
+                    expression.slope = Float(poles - 1) / 3
+                    changed()
+                } label: {
+                    Text("\(poles * 6)").frame(width: 36, height: 32)
+                }
+                .buttonStyle(HardwareButtonStyle(selected: selected == poles))
+                .help(instrumentText("Set filter slope to \(poles * 6) dB/oct", "フィルターの傾きを \(poles * 6) dB/oct に設定", "将滤波斜率设为 \(poles * 6) dB/oct"))
+                .accessibilityLabel(instrumentText("Filter slope", "フィルターの傾き", "滤波斜率") + " \(poles * 6) dB/oct")
+                .accessibilityAddTraits(selected == poles ? .isSelected : [])
+            }
+        }
     }
 
     private func dials(_ items: [PanelControl]) -> some View {
@@ -400,6 +481,7 @@ private struct StudioSwitch: View {
                         .frame(width: 13, height: 4)
                         .shadow(color: isOn ? ledHalo : .clear, radius: 3)
                 }
+                .studioMotion(.press, value: isOn)
                 .accessibilityHidden(true)
                 Text(control.label)
                     .font(InstrumentFinish.legend(9))
@@ -415,5 +497,74 @@ private struct StudioSwitch: View {
         .accessibilityValue(isOn ? instrumentText("On", "オン", "开") : instrumentText("Off", "オフ", "关"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .help(control.title)
+    }
+}
+
+private struct SpectralXYPad: View {
+    let horizontal: PanelControl
+    let vertical: PanelControl
+    let changed: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("XY")
+                    .foregroundStyle(InstrumentFinish.amber)
+                Spacer(minLength: 0)
+                Text("TIMBRE ↔   DIFFUSION ↕")
+                    .foregroundStyle(InstrumentFinish.muted)
+            }
+            .font(InstrumentFinish.legend(9))
+            GeometryReader { geometry in
+                let size = geometry.size
+                let x = size.width * horizontal.normalized
+                let y = size.height * (1 - vertical.normalized)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6).fill(InstrumentFinish.recess)
+                    Path { grid in
+                        for fraction in [0.25, 0.5, 0.75] {
+                            grid.move(to: CGPoint(x: size.width * fraction, y: 0))
+                            grid.addLine(to: CGPoint(x: size.width * fraction, y: size.height))
+                            grid.move(to: CGPoint(x: 0, y: size.height * fraction))
+                            grid.addLine(to: CGPoint(x: size.width, y: size.height * fraction))
+                        }
+                    }
+                    .stroke(InstrumentFinish.metalEdge, lineWidth: 1)
+                    Circle()
+                        .fill(InstrumentFinish.amber)
+                        .frame(width: 12, height: 12)
+                        .position(x: min(max(6, x), max(6, size.width - 6)),
+                                  y: min(max(6, y), max(6, size.height - 6)))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    guard size.width > 0, size.height > 0 else { return }
+                    horizontal.setNormalized(drag.location.x / size.width)
+                    vertical.setNormalized(1 - drag.location.y / size.height)
+                    changed()
+                })
+            }
+            .frame(height: 88)
+        }
+        .help(instrumentText("Drag to morph timbre and diffusion together.",
+                             "ドラッグで音色と拡散を同時に変化させます。",
+                             "拖动可同时调整音色和扩散。"))
+        .accessibilityRepresentation {
+            VStack {
+                accessibleAxis(horizontal)
+                accessibleAxis(vertical)
+            }
+        }
+    }
+
+    private func accessibleAxis(_ control: PanelControl) -> some View {
+        Slider(value: Binding(get: { control.normalized }, set: {
+            control.setNormalized($0)
+            changed()
+        }), in: 0...1) {
+            Text(control.title)
+        }
+        .accessibilityValue(control.displayValue)
     }
 }

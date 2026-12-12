@@ -7,6 +7,7 @@ import Foundation
 // Original Prophet-5 Rev3: 24 programmable potentiometers and 22 switches.
 // Source: Sequential CM1000D (2/82), sections 2 and 6-7, pp. 6-5–6-6.
 struct SynthParameters: Codable, Equatable {
+    var sampleLoop: SampleLoop?
     var expression = ExpressionParameters()
     var spectral = SpectralOscillatorSettings()
     var polyModFilterEnv: Float = 0
@@ -166,11 +167,13 @@ enum Rev3 {
 // A program contains exactly the 46 voice settings. Wheels, volume, tuning and
 // A-440 remain live when recalling it, just as on the original instrument.
 struct Rev3Program: Codable, Equatable {
+    var sampleLoop: SampleLoop?
     let version: Int
     var pots: [String: Float]
     var switches: [String: Bool]
     var spectral: SpectralOscillatorSettings?
     init(_ p: SynthParameters) {
+        sampleLoop = p.sampleLoop
         version=1
         spectral=p.spectral
         pots=Dictionary(uniqueKeysWithValues:Rev3.knobs.filter(\.programmable).map { ($0.id,$0.clamped(p[keyPath:$0.key])) })
@@ -180,6 +183,7 @@ struct Rev3Program: Codable, Equatable {
         guard version == 1, Set(pots.keys) == Set(Rev3.knobs.filter(\.programmable).map(\.id)),
               Set(switches.keys) == Set(Rev3.switches.map(\.id)), pots.values.allSatisfy(\.isFinite) else { return nil }
         var result=current
+        result.sampleLoop = sampleLoop
         result.spectral=spectral ?? SpectralOscillatorSettings(blend: 0)
         for item in SpectralOscillatorParameters.knobs {
             result[keyPath:item.key]=item.clamped(result[keyPath:item.key])
@@ -217,7 +221,6 @@ extension Rev3Program {
 
 // Separate from the original 46-setting program schema.
 struct ExpressionParameters: Codable, Equatable {
-    var enabled = false
     var sub: Float = 0.25
     var motion: Float = 0.2
     var rate: Float = 0.4
@@ -228,11 +231,10 @@ struct ExpressionParameters: Codable, Equatable {
     var slope: Float = 1
     var oscillatorColor: Float = 0
     var mixerDrive: Float = 0
-    init(enabled: Bool = false) { self.enabled=enabled }
-    private enum CodingKeys: String, CodingKey { case enabled, sub, motion, rate, pan, ladder, drive, feedback, slope, oscillatorColor, mixerDrive }
+    init() {}
+    private enum CodingKeys: String, CodingKey { case sub, motion, rate, pan, ladder, drive, feedback, slope, oscillatorColor, mixerDrive }
     init(from decoder: Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
-        enabled=try c.decodeIfPresent(Bool.self,forKey:.enabled) ?? false
         sub=try c.decodeIfPresent(Float.self,forKey:.sub) ?? 0.25
         motion=try c.decodeIfPresent(Float.self,forKey:.motion) ?? 0.2
         rate=try c.decodeIfPresent(Float.self,forKey:.rate) ?? 0.4
@@ -245,11 +247,11 @@ struct ExpressionParameters: Codable, Equatable {
         mixerDrive=try c.decodeIfPresent(Float.self,forKey:.mixerDrive) ?? 0
     }
     var colorAmounts: SIMD4<Float> {
-        enabled ? SIMD4(Self.unit(ladder),Self.unit(drive),Self.unit(feedback),Self.unit(slope)) : SIMD4(0,0,0,Self.unit(slope))
+        SIMD4(Self.unit(ladder),Self.unit(drive),Self.unit(feedback),Self.unit(slope))
     }
     static func unit(_ value: Float) -> Float { value.isFinite ? min(1,max(0,value)) : 0 }
     var amounts: SIMD3<Float> {
-        enabled ? SIMD3(Self.unit(sub),Self.unit(motion),Self.unit(pan)) : .zero
+        SIMD3(Self.unit(sub),Self.unit(motion),Self.unit(pan))
     }
     var rateHz: Float { rate.isFinite ? min(8,max(0.05,rate)) : 0.4 }
 }

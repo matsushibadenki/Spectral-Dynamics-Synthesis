@@ -22,6 +22,7 @@ typedef struct SDSOscillatorBank SDSOscillatorBank;
 
 typedef struct {
     float timbre, modulation, tilt, balance, diffusion, flow, coupling, motion;
+    float formant, center, contour;
 } SDSOscillatorControls;
 
 SDSOscillatorBank * _Nonnull sds_osc_create(void);

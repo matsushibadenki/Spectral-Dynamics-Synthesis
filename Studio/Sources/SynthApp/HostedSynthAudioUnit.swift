@@ -44,6 +44,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             for control in edits {
                 control.write(control.read(from: value), to: &latest)
             }
+            if previous.sampleLoop != value.sampleLoop { latest.sampleLoop = value.sampleLoop }
             if previous.expression != value.expression { latest.expression=value.expression }
             if previous.referenceA440 != value.referenceA440 { latest.referenceA440=value.referenceA440 }
             if previous.autoTuneTrigger != value.autoTuneTrigger { latest.autoTuneTrigger &+= 1 }
@@ -147,7 +148,19 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             withUnsafeBytes(of:&data) { bytes in
                 for i in 0..<Int(m.length) { if let message=decoder.consume(bytes[i]) { midi(message) } }
             }
-        case .parameter,.parameterRamp:edit(event.pointee.parameter.parameterAddress,event.pointee.parameter.value)
+        case .parameter, .parameterRamp:
+            let parameter = event.pointee.parameter
+            guard parameter.value.isFinite else { return }
+            let previousGain = current.masterVolume
+            edit(parameter.parameterAddress, parameter.value)
+            if parameter.parameterAddress == SynthAUControls.masterVolumeAddress {
+                if parameter.eventType == .parameterRamp && parameter.rampDurationSampleFrames > 0 {
+                    scheduleMasterGainRamp(from: previousGain, to: current.masterVolume,
+                                           frames: parameter.rampDurationSampleFrames)
+                } else {
+                    cancelMasterGainRamp()
+                }
+            }
         default:break
         }
     }
@@ -157,7 +170,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             guard let self,let scratch=self.scratch else { return kAudioUnitErr_Uninitialized }
             guard bus==0 else { return kAudioUnitErr_InvalidElement }
             guard frames<=self.maximumFramesToRender else { return kAudioUnitErr_TooManyFramesToProcess }
-            let renderStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            let renderStart = self.beginRenderTiming(frames: frames)
             let buffers=UnsafeMutableAudioBufferListPointer(output)
             guard buffers.count==2 else { return kAudioUnitErr_FormatNotSupported }
             for c in 0..<2 {
@@ -166,12 +179,24 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             }
             if var latest=self.parameterStorage.trySnapshot() { self.copyPending(into:&latest);self.current=latest }
             var cursor=events,offset:UInt32=0
-            let start=Int64(timestamp.pointee.mSampleTime)
+            let sampleTime = timestamp.pointee.mSampleTime
+            let hasSampleTime = timestamp.pointee.mFlags.contains(.sampleTimeValid) && sampleTime.isFinite
             while offset<frames || cursor != nil {
                 let next:UInt32
                 if let event=cursor {
                     let time=event.pointee.head.eventSampleTime
-                    next=time==AUEventSampleTimeImmediate ? offset:UInt32(max(Int64(offset),min(Int64(frames),time-start)))
+                    if time == AUEventSampleTimeImmediate {
+                        next = offset
+                    } else if (AUEventSampleTimeImmediate + 1..<AUEventSampleTimeImmediate + 4_096).contains(time) {
+                        next = max(offset, min(frames, UInt32(time - AUEventSampleTimeImmediate)))
+                    } else if !hasSampleTime {
+                        next = offset
+                    } else {
+                        // Clamp before converting to a frame index. A host can
+                        // supply an unavailable or discontinuous sample clock.
+                        let relative = Double(time) - sampleTime.rounded(.towardZero)
+                        next = UInt32(max(Double(offset), min(Double(frames), relative)))
+                    }
                 } else { next=frames }
                 if next>offset {
                     for c in 0..<2 { self.segment[c]=AudioBuffer(mNumberChannels:1,mDataByteSize:(next-offset)*4,
@@ -187,7 +212,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             }
             self.renderParameterOverride=nil
             if self.dirty != 0,self.parameterStorage.trySet({ self.copyPending(into:&$0) }) { self.dirty=0 }
-            self.recordRenderTime(since: renderStart, frames: frames)
+            if let renderStart { self.recordRenderTime(since: renderStart, frames: frames) }
             return noErr
         }
     }
